@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freelance-milestone-court"
+version = "0.1.0"
+description = "Freelance Milestone Court — a GenLayer Intelligent Contract that settles freelance milestone disputes by validator consensus."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests/direct"]
