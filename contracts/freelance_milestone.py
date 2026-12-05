@@ -355,8 +355,11 @@ class FreelanceMilestoneCourt(gl.Contract):
         Anyone may trigger adjudication. The leader adjudicates the
         delivery from the stored evidence; every other validator
         independently re-runs the same adjudication and compares the
-        decision fields (verdict, freelancer share, confidence). Only an
-        agreed outcome moves funds, and the state transition is written
+        decision fields (verdict, freelancer share, confidence). The
+        freelancer share must match EXACTLY (zero tolerance): consensus
+        binds the actual payout amounts, so validators agreeing on a
+        split cannot pay different amounts. Only an agreed outcome
+        moves funds, and the state transition is written
         before the transfers so a settled milestone can never pay out twice.
         """
         record = self._load(milestone_id)
@@ -459,12 +462,13 @@ Respond with ONLY a JSON object, no prose and no markdown:
                 return False
             if abs(_coerce_int(leader.get("confidence", 0), -1) - own["confidence"]) > 20:
                 return False
-            if leader.get("verdict") == "split":
-                if (
-                    abs(_coerce_int(leader.get("freelancer_bps", 0), -1) - own["freelancer_bps"])
-                    > 500
-                ):
-                    return False
+            # DESIGN FIX (5 Dec 2026): the freelancer share must match
+            # EXACTLY — zero tolerance on the split. The payout is
+            # computed from the agreed bps, so a validator agreeing on
+            # 50% must not settle at 45% or 55%. Confidence keeps its
+            # ±20 tolerance above because it does not affect the payout.
+            if _coerce_int(leader.get("freelancer_bps", 0), -1) != own["freelancer_bps"]:
+                return False
             return True
 
         result = gl.vm.run_nondet_unsafe(evaluate, validate)

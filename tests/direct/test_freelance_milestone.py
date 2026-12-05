@@ -578,3 +578,84 @@ def test_validator_rejects_leader_error(env):
         )
         is False
     )
+
+
+# --------------------------------------------------------------------------
+# exact consensus (DESIGN FIX, 5 Dec 2026)
+# --------------------------------------------------------------------------
+# The Dec 4 rejection: the validator accepted splits within ±500 bps of
+# its own verdict while the contract paid the leader's raw share, so
+# validators agreeing on 50% could still settle at 45% or 55%. The fix
+# requires the freelancer_bps to match EXACTLY (zero tolerance), so
+# consensus binds the actual payout amounts. In direct mode the leader
+# execution already writes the local state; ``run_validator() is False``
+# is the signal that consensus rejects the outcome — on a live network
+# that means NO settlement and NO payout.
+
+
+@pytest.mark.parametrize("validator_bps", [4500, 5500])
+def test_validator_rejects_split_within_500_bps(env, validator_bps):
+    milestone_id = _disputed(env)
+    _mock_verdict(env.vm, "split", freelancer_bps=5000, confidence=80)
+    _adjudicate(env, milestone_id)
+    # The validator re-runs against the CURRENT mocks: a 45% (or 55%)
+    # re-run must disagree with the leader's 50%, even though it is
+    # within the old ±500 tolerance.
+    env.vm.clear_mocks()
+    _mock_verdict(env.vm, "split", freelancer_bps=validator_bps, confidence=80)
+    assert env.vm.run_validator() is False
+
+
+def test_exact_consensus_split_2500_pays_exactly(env):
+    milestone_id = _disputed(env)
+    _mock_verdict(env.vm, "split", freelancer_bps=2500, confidence=80)
+    _adjudicate(env, milestone_id)
+    rec = _record(env, milestone_id)
+    assert rec["status"] == "ADJUDICATED"
+    assert rec["outcome"] == "split"
+    assert rec["freelancer_bps"] == 2500
+    # 10 GEN at 2500 bps pays the freelancer exactly 2.5 GEN, client 7.5 GEN.
+    assert rec["freelancer_paid"] == 25 * 10**17
+    assert rec["client_paid"] == 75 * 10**17
+    assert rec["freelancer_paid"] + rec["client_paid"] == AMOUNT
+    assert env.vm.run_validator() is True
+
+
+def test_exact_consensus_release_pays_exactly(env):
+    milestone_id = _disputed(env)
+    _mock_verdict(env.vm, "release", freelancer_bps=10000, confidence=90)
+    _adjudicate(env, milestone_id)
+    rec = _record(env, milestone_id)
+    assert rec["status"] == "ADJUDICATED"
+    assert rec["outcome"] == "release"
+    assert rec["freelancer_bps"] == 10000
+    assert rec["freelancer_paid"] == AMOUNT
+    assert rec["client_paid"] == 0
+    assert env.vm.run_validator() is True
+
+
+def test_exact_consensus_refund_pays_exactly(env):
+    milestone_id = _disputed(env)
+    _mock_verdict(env.vm, "refund", freelancer_bps=0, confidence=85)
+    _adjudicate(env, milestone_id)
+    rec = _record(env, milestone_id)
+    assert rec["status"] == "ADJUDICATED"
+    assert rec["outcome"] == "refund"
+    assert rec["freelancer_bps"] == 0
+    assert rec["freelancer_paid"] == 0
+    assert rec["client_paid"] == AMOUNT
+    assert env.vm.run_validator() is True
+
+
+def test_exact_consensus_keeps_confidence_tolerance(env):
+    # Confidence still tolerates ±20 (it does not affect the payout) as
+    # long as the split itself matches exactly.
+    milestone_id = _disputed(env)
+    _mock_verdict(env.vm, "split", freelancer_bps=5000, confidence=80)
+    _adjudicate(env, milestone_id)
+    env.vm.clear_mocks()
+    _mock_verdict(env.vm, "split", freelancer_bps=5000, confidence=95)
+    assert env.vm.run_validator() is True
+    env.vm.clear_mocks()
+    _mock_verdict(env.vm, "split", freelancer_bps=5000, confidence=55)
+    assert env.vm.run_validator() is False

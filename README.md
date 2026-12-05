@@ -14,8 +14,13 @@ split.
 Built for submission as an **Intelligent Contracts** contribution on the
 GenLayer Portal (account `turoh`) — the first weekly slot of the week
 resetting Monday 30 Nov 2026, after Adjudicated Escrow and Rental
-Deposit Court (both submitted, pending review). No submission has been
-done from this repo — local work + a StudioNet deploy only.
+Deposit Court (both submitted, pending review). First submitted 30 Nov
+2026 (submission cf119067…) and REJECTED 4 Dec 2026: the validator
+accepted splits within ±500 bps while the contract paid the leader's
+raw share. Fixed 5 Dec 2026 — validators must now return the IDENTICAL
+`freelancer_bps` (exact match, zero tolerance), so consensus binds the
+exact payout — and redeployed to StudioNet (see below); resubmission
+pending a free weekly slot.
 
 ## Why this qualifies (and is not a thin wrapper)
 
@@ -89,8 +94,10 @@ FUNDED ──► DELIVERED ──► CONFIRMED   (client confirms: freelancer
    (prompt-injection guard) and forces `freelancer_bps` for `release` and
    `refund`, so the verdict and the share cannot contradict each other.
 3. **Validator** (`validate`): independently re-runs `evaluate()` and
-   requires an exact verdict match, confidence within 20 points, and (for
-   splits) `freelancer_bps` within 500. Otherwise it disagrees and
+   requires an exact verdict match, confidence within 20 points, and
+   the IDENTICAL `freelancer_bps` (exact match, zero tolerance on the
+   split — fixed 5 Dec 2026 after the Dec 4 rejection: consensus binds
+   the exact payout amounts). Otherwise it disagrees and
    consensus rotates to a new leader.
 4. **Leader errors** use the canonical taxonomy: `[EXPECTED]` business
    errors and `[EXTERNAL]` 4xx errors must match exactly to agree,
@@ -131,7 +138,7 @@ contracts/freelance_milestone.py  The contract (GenLayer, Python)
 tests/direct/
   conftest.py                     Compatibility shims for genlayer-test 0.30.1
                                   vs the v0.6 std layout (see below)
-  test_freelance_milestone.py     39 direct-mode tests (mocked web + LLM)
+  test_freelance_milestone.py     45 direct-mode tests (mocked web + LLM)
 pyproject.toml                    Pytest config (testpaths = tests/direct)
 requirements.txt                  genlayer-test, genvm-linter, pytest
 gltest.config.yaml                gltest defaults (localnet, direct mode only)
@@ -161,9 +168,9 @@ Notes:
 .venv/bin/genvm-lint check contracts/freelance_milestone.py
 ```
 
-### Test results (recorded 2026-11-30)
+### Test results (recorded 2026-12-05, after the exact-consensus fix)
 
-**39 passed, 0 failed** (`pytest tests/direct -v`, full output in
+**45 passed, 0 failed** (`pytest tests/direct -v`, full output in
 `TEST_RESULTS.txt`). Coverage by area:
 
 - Creation & validation (13): fields/deadlines stored correctly, zero
@@ -180,14 +187,17 @@ Notes:
   after the dispute window (and rejection before it / confirm after it).
 - Disputes (3): dispute flow + second dispute rejected; only the client
   can dispute; empty claim/evidence rejected.
-- Adjudication (9): release pays the freelancer in full / refund /
+- Adjudication (15): release pays the freelancer in full / refund /
   split payouts with exact `freelancer_paid` / `client_paid`; evidence
   URL fetched and used; dead evidence URL tolerated; unparsable LLM
   output → `[LLM_ERROR]`; adjudication requires `DISPUTED` (and cannot
   run twice); validator agrees when the LLM is stable
   (`run_validator() is True`); validator disagrees when the mocked LLM
   changes verdict; validator rejects a simulated leader error (canonical
-  error handling).
+  error handling); exact consensus (5 Dec 2026 fix): validator rejects
+  a 45% / 55% re-run against a 50% leader, exact 2500 bps split pays
+  2.5 GEN / 7.5 GEN, release (10000) and refund (0) exact, confidence
+  ±20 tolerance kept.
 
 What the direct-mode tests **cannot** verify (see "Known limitations"):
 real value movement — `emit_transfer` is a no-op in the direct-mode mock
@@ -210,6 +220,15 @@ cat ~/workspace/genlayer/.cli-keystore-pass | genlayer deploy \
 Verify with `genlayer schema <address>` and
 `genlayer receipt <txHash> --stdout --stderr`, and check the contract
 page at `https://explorer-studio.genlayer.com/address/<address>`.
+
+Redeployed 5 Dec 2026 after the exact-consensus fix (CLI 0.40.1,
+StudioNet, gasless, chain 61999): contract
+`0xBf00B8894b769fF4646BA80a48Ef2F57574e15ef`, deploy tx
+`0x5de4d20f9ab9fb0cbce7a2b47787b124a9db6ac518947d001333b124c52ffcad`,
+receipt status `0x1` (direct Studio RPC), Consensus ACCEPTED.
+Original deployment (30 Nov 2026, pre-fix):
+`0x3F1572d8cecde78BF9b6eC8B68AF3F80544E111B` — rejected on the portal
+4 Dec 2026, superseded by the redeploy above.
 
 ## Submitting to the GenLayer Portal
 
